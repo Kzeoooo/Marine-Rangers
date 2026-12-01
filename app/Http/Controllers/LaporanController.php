@@ -71,7 +71,7 @@ class LaporanController extends Controller
             }
 
             if ($request->filled('wilayah')) {
-                $query->where('wilayah', 'like', '%' . $request->wilayah . '%');
+                $query->where('wilayah', 'Like', '%' . $request->wilayah . '%');
             }
 
             $availableStatuses = Laporan::STATUSES;
