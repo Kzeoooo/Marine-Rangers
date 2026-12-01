@@ -9,22 +9,28 @@ use App\Models\Laporan;
 use App\Models\Pembersihan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class LaporanController extends Controller
 {
-    /**
-     * Tampilkan form buat laporan (khusus masyarakat).
-     */
+    public function index(): View
+    {
+        $laporans = Laporan::with(['user', 'kategori'])
+            ->latest('waktu_laporan')
+            ->paginate(10);
+
+        return view('lapor.index', compact('laporans'));
+    }
+
     public function create(): View
     {
         $kategoris = Kategori::all();
+
         return view('lapor.create', compact('kategoris'));
     }
 
-    /**
-     * Simpan laporan baru ke database.
-     */
     public function store(LaporanRequest $request): RedirectResponse
     {
         $validated = $request->validated();
@@ -33,74 +39,123 @@ class LaporanController extends Controller
         $validated['status'] = Laporan::STATUS_BARU;
 
         if ($request->hasFile('foto')) {
-            $path = $request->file('foto')->store('laporan', 'public');
-            $validated['foto'] = $path;
+            $validated['foto'] = $request->file('foto')->store('laporan', 'public');
         }
 
         $laporan = Laporan::create($validated);
 
-        LogAktivitasHelper::catat(auth()->id(), 'Mengirimkan laporan insiden baru di wilayah: ' . $laporan->wilayah);
+        LogAktivitasHelper::catat(
+            auth()->id(),
+            'Mengirim laporan #' . str_pad((string) $laporan->id_laporan, 4, '0', STR_PAD_LEFT) . '.'
+        );
 
-        return redirect()->route('lapor')->with('success', 'Laporan berhasil dikirim dan sedang ditinjau.');
+        return redirect()
+            ->route('laporan.show', $laporan->id_laporan)
+            ->with('success', 'Laporan berhasil dikirim.');
     }
 
-    /**
-     * Tampilkan detail laporan (Mockup 4).
-     */
-    public function show(int|string $id): View
+    public function show(int $id): View
     {
-        $laporan = Laporan::with(['user', 'kategori', 'pembersihan.user'])->findOrFail($id);
+        $laporan = Laporan::with(['user', 'kategori', 'pembersihan.user'])
+            ->findOrFail($id);
+
         return view('lapor.show', compact('laporan'));
     }
 
-    /**
-     * Update status laporan (misal: 'dipantau', 'ditindaklanjuti').
-     */
-    public function updateStatus(Request $request, int|string $id): RedirectResponse
+    public function updateStatus(Request $request, int $id): RedirectResponse
     {
-        $laporan = Laporan::findOrFail($id);
-
-        $request->validate([
-            'status' => 'required|in:' . implode(',', Laporan::STATUSES),
+        $validated = $request->validate([
+            'status' => ['required', 'string', 'in:dipantau,ditindaklanjuti'],
         ]);
 
-        $newStatus = $request->input('status');
-        $laporan->update(['status' => $newStatus]);
+        $laporan = Laporan::findOrFail($id);
+        $laporan->update(['status' => $validated['status']]);
 
-        LogAktivitasHelper::catat(auth()->id(), 'Mengubah status laporan #' . $laporan->id_laporan . ' menjadi: ' . $newStatus);
+        LogAktivitasHelper::catat(
+            auth()->id(),
+            'Mengubah status laporan #' . str_pad((string) $laporan->id_laporan, 4, '0', STR_PAD_LEFT)
+                . ' menjadi ' . $validated['status'] . '.'
+        );
 
-        return back()->with('success', 'Status laporan berhasil diperbarui menjadi ' . ucfirst($newStatus) . '.');
+        return redirect()
+            ->route('laporan.show', $laporan->id_laporan)
+            ->with('success', 'Status laporan berhasil diperbarui.');
     }
 
-    /**
-     * Konfirmasi aksi pembersihan dan tandai laporan selesai (Mockup 4).
-     */
-    public function tindakLanjut(Request $request, int|string $id): RedirectResponse
+    public function tindakLanjut(Request $request, int $id): RedirectResponse
     {
+        $validated = $request->validate([
+            'deskripsi_hasil' => ['required', 'string'],
+            'foto_hasil' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
         $laporan = Laporan::findOrFail($id);
 
-        $request->validate([
-            'foto_hasil' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'deskripsi_hasil' => 'nullable|string|max:1000',
-        ]);
+        DB::transaction(function () use ($laporan, $validated, $request): void {
+            $fotoHasil = null;
 
-        $fotoHasilPath = null;
-        if ($request->hasFile('foto_hasil')) {
-            $fotoHasilPath = $request->file('foto_hasil')->store('pembersihan', 'public');
+            if ($request->hasFile('foto_hasil')) {
+                $fotoHasil = $request->file('foto_hasil')->store('pembersihan', 'public');
+            }
+
+            Pembersihan::create([
+                'id_laporan' => $laporan->id_laporan,
+                'id_user' => auth()->id(),
+                'tanggal' => now('Asia/Jakarta')->toDateString(),
+                'deskripsi_hasil' => $validated['deskripsi_hasil'],
+                'foto_hasil' => $fotoHasil,
+            ]);
+
+            $laporan->update(['status' => Laporan::STATUS_SELESAI]);
+
+            LogAktivitasHelper::catat(
+                auth()->id(),
+                'Menandai laporan #' . str_pad((string) $laporan->id_laporan, 4, '0', STR_PAD_LEFT)
+                    . ' sebagai selesai.'
+            );
+        });
+
+        return redirect()
+            ->route('laporan.show', $laporan->id_laporan)
+            ->with('success', 'Tindak lanjut berhasil dikonfirmasi dan laporan ditandai selesai.');
+    }
+
+    public function edit(Laporan $laporan): View
+    {
+        $kategoris = Kategori::all();
+
+        return view('lapor.edit', compact('laporan', 'kategoris'));
+    }
+
+    public function update(LaporanRequest $request, Laporan $laporan): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        if ($request->hasFile('foto')) {
+            if ($laporan->foto) {
+                Storage::disk('public')->delete($laporan->foto);
+            }
+
+            $validated['foto'] = $request->file('foto')->store('laporan', 'public');
         }
 
-        Pembersihan::create([
-            'id_laporan' => $laporan->id_laporan,
-            'id_user' => auth()->id(),
-            'tanggal' => now()->toDateString(),
-            'deskripsi_hasil' => $request->input('deskripsi_hasil') ?? 'Pembersihan area pantai telah selesai dilaksanakan oleh tim relawan/pemantau.',
-            'foto_hasil' => $fotoHasilPath,
-        ]);
+        $laporan->update($validated);
 
-        $laporan->update(['status' => Laporan::STATUS_SELESAI]);
+        return redirect()
+            ->route('laporan.show', $laporan->id_laporan)
+            ->with('success', 'Laporan berhasil diperbarui.');
+    }
 
-        LogAktivitasHelper::catat(auth()->id(), 'Menyelesaikan aksi pembersihan untuk laporan #' . $laporan->id_laporan . ' di ' . $laporan->wilayah);
+    public function destroy(Laporan $laporan): RedirectResponse
+    {
+        if ($laporan->foto) {
+            Storage::disk('public')->delete($laporan->foto);
+        }
 
-        return back()->with('success', 'Aksi pembersihan berhasil dikonfirmasi! Laporan kini berstatus Selesai.');
+        $laporan->delete();
+
+        return redirect()
+            ->route('peta')
+            ->with('success', 'Laporan berhasil dihapus.');
     }
 }

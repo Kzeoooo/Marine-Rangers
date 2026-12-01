@@ -20,7 +20,7 @@
             Laporan #{{ str_pad($laporan->id_laporan, 4, '0', STR_PAD_LEFT) }} — {{ $laporan->wilayah }}
         </h1>
         <p class="text-xs sm:text-sm text-slate-500">
-            Dilaporkan oleh <span class="font-semibold text-slate-700">{{ $laporan->user->nama ?? 'Relawan' }}</span> · 
+            Dilaporkan oleh <span class="font-semibold text-slate-700">{{ $laporan->user->nama ?? 'Relawan' }}</span> ·
             {{ $laporan->waktu_laporan ? $laporan->waktu_laporan->translatedFormat('d F Y, H.i') : 'Waktu tidak tercatat' }}
         </p>
     </div>
@@ -41,7 +41,7 @@
             <!-- Connecting Line Background -->
             <div class="absolute top-1/2 left-6 right-6 -translate-y-1/2 h-1 bg-slate-100 -z-0"></div>
             <!-- Active Connecting Line -->
-            <div 
+            <div
                 class="absolute top-1/2 left-6 -translate-y-1/2 h-1 bg-[#004d6d] transition-all duration-500 -z-0"
                 style="width: {{ (($currentLevel - 1) / 3) * 100 }}%;"
             ></div>
@@ -149,7 +149,7 @@
 
             <!-- Caption (Mockup 4) -->
             <div class="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600">
-                <span class="font-semibold text-slate-800">{{ $laporan->kategori->nama_kategori ?? 'Sampah' }}</span> · 
+                <span class="font-semibold text-slate-800">{{ $laporan->kategori->nama_kategori ?? 'Sampah' }}</span> ·
                 {{ $laporan->wilayah }}, {{ $laporan->deskripsi ?? 'Area bibir pantai' }}
             </div>
         </div>
@@ -218,7 +218,7 @@
                 <div>
                     <input type="file" id="foto_hasil" name="foto_hasil" accept="image/*" class="hidden" onchange="previewCleanImage(this)">
 
-                    <div 
+                    <div
                         onclick="document.getElementById('foto_hasil').click()"
                         class="border-2 border-dashed border-slate-200 hover:border-[#004d6d] rounded-2xl p-8 text-center cursor-pointer transition-all bg-slate-50/50 hover:bg-slate-50 group"
                     >
@@ -243,10 +243,10 @@
 
                 <!-- Catatan Kegiatan -->
                 <div>
-                    <textarea 
-                        name="deskripsi_hasil" 
-                        rows="3" 
-                        placeholder="Catatan kegiatan (opsional): jumlah relawan, volume sampah terangkut, dsb." 
+                    <textarea
+                        name="deskripsi_hasil"
+                        rows="3"
+                        placeholder="Catatan kegiatan (opsional): jumlah relawan, volume sampah terangkut, dsb."
                         class="w-full px-4 py-3 rounded-xl border border-slate-200 text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-[#004d6d]/20 focus:border-[#004d6d] transition-all placeholder:text-slate-400"
                     ></textarea>
                 </div>
@@ -264,7 +264,7 @@
             <div class="rounded-xl bg-slate-50 border border-slate-200 p-6 text-xs text-slate-600 space-y-2">
                 <p class="font-semibold text-slate-800">Status Tindak Lanjut:</p>
                 <p>
-                    Laporan sedang dalam penanganan komunitas lingkungan dan pihak terkait pesisir Surabaya. 
+                    Laporan sedang dalam penanganan komunitas lingkungan dan pihak terkait pesisir Surabaya.
                     Anda akan melihat dokumentasi hasil pembersihan begitu aksi selesai dilakukan.
                 </p>
                 <div class="pt-2">
@@ -282,8 +282,8 @@
 <script>
     // Initialize Leaflet Mini Map (Mockup 4)
     document.addEventListener('DOMContentLoaded', function () {
-        const lat = {{ $laporan->latitude ?? -7.2275 }};
-        const lng = {{ $laporan->longitude ?? 112.7985 }};
+        const lat = {{ Illuminate\Support\Js::from((float) ($laporan->latitude ?? -7.2275)) }};
+        const lng = {{ Illuminate\Support\Js::from((float) ($laporan->longitude ?? 112.7985)) }};
 
         const map = L.map('map-detail', {
             center: [lat, lng],
