@@ -17,6 +17,7 @@ Route::get('/', function () {
     } catch (\Throwable $e) {
         $laporanTerbaru = collect();
     }
+
     return view('welcome', compact('laporanTerbaru'));
 });
 
@@ -33,7 +34,7 @@ Route::prefix('api')->group(function () {
 Route::middleware('guest')->group(function () {
     Route::get('/daftar', [AuthController::class, 'showRegisterForm'])->name('register');
     Route::post('/daftar', [AuthController::class, 'register']);
-    
+
     Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
 });
@@ -62,10 +63,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/laporan/{id}/edit', [LaporanController::class, 'edit'])->name('laporan.edit');
     Route::put('/laporan/{id}', [LaporanController::class, 'update'])->name('laporan.update');
     Route::delete('/laporan/{id}', [LaporanController::class, 'destroy'])->name('laporan.destroy');
-    Route::post('/laporan/{id}/prioritas', [LaporanController::class, 'updatePrioritas'])->name('laporan.update_prioritas');
 
-    // Aksi Pembersihan dan Update Status (Eksklusif Pemantau Wilayah)
-    Route::middleware('role:pemantau')->group(function () {
+    // Update Prioritas, Status, dan Tindak Lanjut Laporan (Pemantau & Admin)
+    Route::middleware('role:pemantau,admin')->group(function () {
+        Route::post('/laporan/{id}/prioritas', [LaporanController::class, 'updatePrioritas'])->name('laporan.update_prioritas');
         Route::post('/laporan/{id}/status', [LaporanController::class, 'updateStatus'])->name('laporan.update_status');
         Route::post('/laporan/{id}/tindaklanjut', [LaporanController::class, 'tindakLanjut'])->name('laporan.tindaklanjut');
     });

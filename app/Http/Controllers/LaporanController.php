@@ -7,6 +7,7 @@ use App\Http\Requests\LaporanRequest;
 use App\Models\Kategori;
 use App\Models\Laporan;
 use App\Models\Pembersihan;
+use App\Services\FotoKompresiService;
 use App\Services\PrioritasService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,7 +42,7 @@ class LaporanController extends Controller
 
             $availableStatuses = Laporan::STATUSES;
             $selectedStatus = $request->input('status');
-        } 
+        }
         // 2. Pemantau: hanya melihat laporan di wilayah tugasnya dengan status dipantau, ditindaklanjuti, dan selesai (BUKAN baru)
         elseif ($user->isPemantau()) {
             $allowedStatuses = [
@@ -62,7 +63,7 @@ class LaporanController extends Controller
 
             $availableStatuses = $allowedStatuses;
             $selectedStatus = $request->input('status');
-        } 
+        }
         // 3. Admin: melihat seluruh laporan dengan filter status lengkap (baru, dipantau, ditindaklanjuti, selesai)
         else {
             if ($request->filled('status')) {
@@ -95,13 +96,14 @@ class LaporanController extends Controller
     public function create(): View
     {
         $kategoris = Kategori::all();
+
         return view('lapor.create', compact('kategoris'));
     }
 
     /**
      * Simpan laporan baru ke database.
      */
-    public function store(LaporanRequest $request): RedirectResponse
+    public function store(LaporanRequest $request, FotoKompresiService $fotoKompresiService): RedirectResponse
     {
         $validated = $request->validated();
         $validated['id_user'] = auth()->id();
@@ -120,8 +122,7 @@ class LaporanController extends Controller
         $validated['skor_prioritas'] = $hasilPrioritas['skor'];
 
         if ($request->hasFile('foto')) {
-            $path = $request->file('foto')->store('laporan', 'public');
-            $validated['foto'] = $path;
+            $validated['foto'] = $fotoKompresiService->simpanTerompresi($request->file('foto'), 'laporan', 'public');
         }
 
         $laporan = Laporan::create($validated);
@@ -141,12 +142,12 @@ class LaporanController extends Controller
         $user = auth()->user();
 
         // Verifikasi kepemilikan
-        if (!$user->isAdmin() && $laporan->id_user !== $user->id_user) {
+        if (! $user->isAdmin() && $laporan->id_user !== $user->id_user) {
             abort(403, 'Anda tidak memiliki hak untuk mengedit laporan milik pengguna lain.');
         }
 
         // Laporan hanya boleh diedit jika masih berstatus 'baru'
-        if (!$laporan->isBaru()) {
+        if (! $laporan->isBaru()) {
             return redirect()->route('laporan.index')
                 ->with('error', 'Laporan yang telah diverifikasi (dipantau) atau sedang ditindaklanjuti tidak dapat diedit kembali.');
         }
@@ -159,18 +160,18 @@ class LaporanController extends Controller
     /**
      * Perbarui laporan insiden di database.
      */
-    public function update(Request $request, int|string $id): RedirectResponse
+    public function update(Request $request, int|string $id, FotoKompresiService $fotoKompresiService): RedirectResponse
     {
         $laporan = Laporan::findOrFail($id);
         $user = auth()->user();
 
         // Verifikasi kepemilikan
-        if (!$user->isAdmin() && $laporan->id_user !== $user->id_user) {
+        if (! $user->isAdmin() && $laporan->id_user !== $user->id_user) {
             abort(403, 'Anda tidak memiliki hak untuk memperbarui laporan milik pengguna lain.');
         }
 
         // Laporan hanya boleh diubah jika masih berstatus 'baru'
-        if (!$laporan->isBaru()) {
+        if (! $laporan->isBaru()) {
             return redirect()->route('laporan.index')
                 ->with('error', 'Laporan yang telah diverifikasi atau sedang ditindaklanjuti tidak dapat diubah kembali.');
         }
@@ -197,7 +198,7 @@ class LaporanController extends Controller
             if ($laporan->foto && Storage::disk('public')->exists($laporan->foto)) {
                 Storage::disk('public')->delete($laporan->foto);
             }
-            $validated['foto'] = $request->file('foto')->store('laporan', 'public');
+            $validated['foto'] = $fotoKompresiService->simpanTerompresi($request->file('foto'), 'laporan', 'public');
         }
 
         // Hitung ulang prioritas berdasarkan perubahan data
@@ -231,12 +232,12 @@ class LaporanController extends Controller
         $user = auth()->user();
 
         // Verifikasi kepemilikan
-        if (!$user->isAdmin() && $laporan->id_user !== $user->id_user) {
+        if (! $user->isAdmin() && $laporan->id_user !== $user->id_user) {
             abort(403, 'Anda tidak memiliki hak untuk menghapus laporan milik pengguna lain.');
         }
 
         // Laporan hanya boleh dihapus jika masih berstatus 'baru'
-        if (!$laporan->isBaru()) {
+        if (! $laporan->isBaru()) {
             return redirect()->route('laporan.index')
                 ->with('error', 'Laporan yang telah diverifikasi atau sedang ditindaklanjuti tidak dapat dihapus.');
         }
@@ -266,7 +267,7 @@ class LaporanController extends Controller
         $laporan = Laporan::with(['user', 'kategori', 'pembersihan.user'])->findOrFail($id);
 
         $user = auth()->user();
-        if ($user && $user->isPemantau() && !$user->canAccessWilayah($laporan->wilayah)) {
+        if ($user && $user->isPemantau() && ! $user->canAccessWilayah($laporan->wilayah)) {
             abort(403, 'Akses Dibatasi: Anda terdaftar sebagai Pemantau wilayah ' . ($user->wilayah_tugas ?? '-') . ' dan hanya diizinkan mengakses laporan di wilayah tugas Anda.');
         }
 
@@ -280,13 +281,13 @@ class LaporanController extends Controller
     public function updateStatus(Request $request, int|string $id): RedirectResponse
     {
         $user = auth()->user();
-        if (!$user || !$user->isPemantau()) {
+        if (! $user || ! $user->isPemantau()) {
             abort(403, 'Akses Dibatasi: Hanya Pemantau Wilayah yang memiliki wewenang untuk mengubah status operasional laporan.');
         }
 
         $laporan = Laporan::findOrFail($id);
 
-        if (!$user->canAccessWilayah($laporan->wilayah)) {
+        if (! $user->canAccessWilayah($laporan->wilayah)) {
             abort(403, 'Akses Dibatasi: Anda tidak dapat mengubah status laporan di luar wilayah tugas Anda (' . ($user->wilayah_tugas ?? '-') . ').');
         }
 
@@ -306,16 +307,16 @@ class LaporanController extends Controller
      * Konfirmasi aksi pembersihan dan tandai laporan selesai (Mockup 4).
      * Eksklusif hanya untuk Pemantau Wilayah terkait.
      */
-    public function tindakLanjut(Request $request, int|string $id): RedirectResponse
+    public function tindakLanjut(Request $request, int|string $id, FotoKompresiService $fotoKompresiService): RedirectResponse
     {
         $user = auth()->user();
-        if (!$user || !$user->isPemantau()) {
+        if (! $user || ! $user->isPemantau()) {
             abort(403, 'Akses Dibatasi: Hanya Pemantau Wilayah yang memiliki wewenang untuk menyelesaikan aksi pembersihan.');
         }
 
         $laporan = Laporan::findOrFail($id);
 
-        if (!$user->canAccessWilayah($laporan->wilayah)) {
+        if (! $user->canAccessWilayah($laporan->wilayah)) {
             abort(403, 'Akses Dibatasi: Anda tidak dapat menyelesaikan aksi pembersihan pada laporan di luar wilayah tugas Anda (' . ($user->wilayah_tugas ?? '-') . ').');
         }
 
@@ -326,7 +327,7 @@ class LaporanController extends Controller
 
         $fotoHasilPath = null;
         if ($request->hasFile('foto_hasil')) {
-            $fotoHasilPath = $request->file('foto_hasil')->store('pembersihan', 'public');
+            $fotoHasilPath = $fotoKompresiService->simpanTerompresi($request->file('foto_hasil'), 'pembersihan', 'public');
         }
 
         Pembersihan::create([
@@ -351,13 +352,13 @@ class LaporanController extends Controller
     public function updatePrioritas(Request $request, int|string $id): RedirectResponse
     {
         $user = auth()->user();
-        if (!$user || (!$user->isPemantau() && !$user->isAdmin())) {
+        if (! $user || (! $user->isPemantau() && ! $user->isAdmin())) {
             abort(403, 'Akses Dibatasi: Hanya Pemantau Wilayah atau Administrator yang berwenang mengkalibrasi tingkat prioritas.');
         }
 
         $laporan = Laporan::findOrFail($id);
 
-        if ($user->isPemantau() && !$user->canAccessWilayah($laporan->wilayah)) {
+        if ($user->isPemantau() && ! $user->canAccessWilayah($laporan->wilayah)) {
             abort(403, 'Akses Dibatasi: Anda tidak dapat mengubah prioritas laporan di luar wilayah tugas Anda (' . ($user->wilayah_tugas ?? '-') . ').');
         }
 
